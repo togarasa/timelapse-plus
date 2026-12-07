@@ -1,0 +1,10 @@
+# Never commit game files or patched copies
+*.exe
+*.EXE
+*.dll
+*.DLL
+*.FIL
+*.tl
+*.source-hash
+patch.json
+__pycache__/
