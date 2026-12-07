@@ -1,5 +1,15 @@
 # Timelapse Plus
 
+```text
+ _____   ___   __  __   _____   _          _      ____    ____    _____
+|_   _| |_ _| |  \/  | | ____| | |        / \    |  _ \  / ___|  | ____|
+  | |    | |  | |\/| | |  _|   | |       / _ \   | |_) | \___ \  |  _|
+  | |    | |  | |  | | | |___  | |___   / ___ \  |  __/   ___) | | |___
+  |_|   |___| |_|  |_| |_____| |_____| /_/   \_\ |_|     |____/  |_____|
+
+                          -=[  P  L  U  S  ]=-
+```
+
 A free launcher that makes **Timelapse** (GTE Entertainment, 1996) play better on Windows 10 and 11.
 
 It is made for the **Steam** version and should also work with the **GOG** version (same game build, not tested yet).
