@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Timelapse Photo Album</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #1b1712; color: #eadfc8; }
+  header { padding: 12px 16px; background: #2a231a; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; }
+  h1 { font-size: 18px; margin: 0 12px 0 0; font-weight: 600; }
+  button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid #7a6545; background: #3a3022; color: inherit; cursor: pointer; }
+  button:hover { background: #4a3d2b; }
+  #status { opacity: .75; }
+  main { padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+  figure { margin: 0; background: #2a231a; padding: 8px; border-radius: 8px; }
+  canvas { width: 100%; image-rendering: pixelated; display: block; cursor: zoom-in; border-radius: 4px; }
+  figcaption { margin-top: 6px; display: flex; justify-content: space-between; opacity: .85; }
+  figcaption a { color: #d9b56f; }
+  #big { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: none; align-items: center; justify-content: center; cursor: zoom-out; }
+  #big canvas { width: min(96vw, 128vh); cursor: zoom-out; }
+  .hint { padding: 0 16px; opacity: .7; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Timelapse Photo Album</h1>
+  <button id="open">Open CAMERA.FIL…</button>
+  <label><input type="checkbox" id="live" checked> Auto-refresh</label>
+  <span id="status">No file opened yet.</span>
+</header>
+<p class="hint">Pick <code>CAMERA.FIL</code> from your Timelapse folder (Steam: <code>steamapps\common\Timelapse</code>).
+In Edge or Chrome the album refreshes by itself every few seconds while you play. Click a photo to enlarge it.</p>
+<main id="grid"></main>
+<div id="big"></div>
+<input type="file" id="fallback" hidden>
+<script>
+// CAMERA.FIL layout (worked out from a real save):
+//   0x400: uint32 table; entries 1..9+ are offsets of photo records (0 or out-of-range = unused).
+//   record: uint32 slot, uint32 size, uint32 extra, then 256 x 8-byte Mac ColorSpec (u16 idx, u16 R, G, B),
+//           then 320x240 8-bit pixels stored column by column (pixel x,y at x*240 + y).
+const SW = 240, SH = 320, PAL = 0x800, HDR = 0x0c;
+let handle = null, file = null, lastSig = '';
+
+function decode(buf) {
+  const dv = new DataView(buf), n = buf.byteLength, photos = [];
+  if (n < 0x400 + 4) throw new Error('File too small to be CAMERA.FIL');
+  const maxEntries = 40;
+  for (let i = 1; i < maxEntries; i++) {
+    const p = 0x400 + i * 4;
+    if (p + 4 > 0x1440) break;
+    const o = dv.getUint32(p, true);
+    if (!o || o + HDR + PAL + SW * SH > n) continue;
+    const slot = dv.getUint32(o, true), size = dv.getUint32(o + 4, true);
+    if (slot < 1 || slot > 64 || size !== 0x13404) continue;
+    const pal = new Uint8Array(256 * 3);
+    for (let c = 0; c < 256; c++) {
+      const q = o + HDR + c * 8;
+      pal[c * 3] = dv.getUint16(q + 2, true) >> 8;
+      pal[c * 3 + 1] = dv.getUint16(q + 4, true) >> 8;
+      pal[c * 3 + 2] = dv.getUint16(q + 6, true) >> 8;
+    }
+    photos.push({ slot, pal, pix: new Uint8Array(buf, o + HDR + PAL, SW * SH) });
+  }
+  photos.sort((a, b) => a.slot - b.slot);
+  return photos;
+}
+
+function toCanvas(ph) {
+  const W = SH, H = SW, cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H), d = img.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const ci = ph.pix[x * SW + y] * 3, k = (y * W + x) * 4;   // stored column by column, same as TZ.DLL
+    d[k] = ph.pal[ci]; d[k + 1] = ph.pal[ci + 1]; d[k + 2] = ph.pal[ci + 2]; d[k + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv;
+}
+
+function render(photos) {
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  for (const ph of photos) {
+    const fig = document.createElement('figure'), cv = toCanvas(ph);
+    cv.onclick = () => { const big = document.getElementById('big'); big.innerHTML = ''; big.appendChild(toCanvas(ph)); big.style.display = 'flex'; };
+    const cap = document.createElement('figcaption'), a = document.createElement('a');
+    a.textContent = 'Save PNG'; a.href = '#';
+    a.onclick = e => { e.preventDefault(); const l = document.createElement('a'); l.download = `timelapse_photo_${ph.slot}.png`; l.href = cv.toDataURL('image/png'); l.click(); };
+    cap.append(`Photo ${ph.slot}`, a);
+    fig.append(cv, cap); grid.appendChild(fig);
+  }
+}
+
+async function load() {
+  const f = handle ? await handle.getFile() : file;
+  if (!f) return;
+  const sig = f.size + ':' + f.lastModified;
+  if (sig === lastSig) return;
+  const photos = decode(await f.arrayBuffer());
+  lastSig = sig;
+  render(photos);
+  document.getElementById('status').textContent =
+    `${photos.length} photo${photos.length === 1 ? '' : 's'} · updated ${new Date().toLocaleTimeString()}`;
+}
+
+document.getElementById('open').onclick = async () => {
+  try {
+    if (window.showOpenFilePicker) {
+      [handle] = await showOpenFilePicker({ multiple: false });
+      lastSig = ''; await load();
+    } else document.getElementById('fallback').click();
+  } catch (e) { if (e.name !== 'AbortError') document.getElementById('status').textContent = 'Error: ' + e.message; }
+};
+document.getElementById('fallback').onchange = async e => {
+  file = e.target.files[0]; handle = null; lastSig = '';
+  try { await load(); } catch (err) { document.getElementById('status').textContent = 'Error: ' + err.message; }
+  document.getElementById('status').textContent += ' (auto-refresh needs Edge/Chrome; re-open the file to update)';
+};
+document.getElementById('big').onclick = e => { e.currentTarget.style.display = 'none'; };
+setInterval(() => { if (handle && document.getElementById('live').checked) load().catch(() => {}); }, 3000);
+</script>
+</body>
+</html>

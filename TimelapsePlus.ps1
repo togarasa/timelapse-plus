@@ -29,9 +29,14 @@
 .PARAMETER MonoSound
     Use the game's original 8-bit mono sound.
 
+.PARAMETER ExportPhotos
+    Only save the in-game camera photos as PNG files (Pictures\Timelapse Photos) and exit.
+    This also happens automatically every time the game closes.
+
 .EXAMPLE
     .\TimelapsePlus.ps1
     .\TimelapsePlus.ps1 -Size Sharp
+    .\TimelapsePlus.ps1 -ExportPhotos
     .\TimelapsePlus.ps1 -GamePath "C:\Program Files (x86)\Steam\steamapps\common\Timelapse"
 #>
 [CmdletBinding()]
@@ -39,11 +44,12 @@ param(
     [string]$GamePath,
     [ValidateSet('Windows', 'Sharp', 'Fullscreen')][string]$Size = 'Windows',
     [switch]$KeepJoystick,
-    [switch]$MonoSound
+    [switch]$MonoSound,
+    [switch]$ExportPhotos
 )
 
 $ErrorActionPreference = 'Stop'
-$Version = '1.3'
+$Version = '1.4'
 
 # Known build of TL.EXE (Steam + GOG releases) that the patch below was made for.
 $KnownHash = '8EC5A96CEBDFB63E3F4A62C9CF7017F4BFE7CE3EE7D5E2D1BE2ADD413601A072'
@@ -145,6 +151,52 @@ function Reset-DisplayMode {
     }
 }
 
+function Export-TimelapsePhotos([string]$dir) {
+    # The in-game photo album can't show the photos on modern Windows, but they are saved
+    # correctly in CAMERA.FIL. This writes each one as a PNG to Pictures\Timelapse Photos.
+    # CAMERA.FIL: uint32 table at 0x400 (entries 1..39 = offsets of photo records). Record:
+    # uint32 slot, uint32 size (0x13404), uint32 extra, 256 x 8-byte Mac ColorSpec
+    # (u16 index, u16 R, G, B), then 320x240 8-bit pixels stored column by column (x*240 + y).
+    $fil = Join-Path $dir 'CAMERA.FIL'
+    if (-not (Test-Path $fil)) { return 0 }
+    Add-Type -AssemblyName System.Drawing
+    $b = [IO.File]::ReadAllBytes($fil)
+    $out = Join-Path ([Environment]::GetFolderPath('MyPictures')) 'Timelapse Photos'
+    $count = 0
+    for ($i = 1; $i -lt 40; $i++) {
+        $p = 0x400 + $i * 4
+        if ($p + 4 -gt $b.Length) { break }
+        $o = [BitConverter]::ToUInt32($b, $p)
+        if ($o -eq 0 -or $o + 0x0C + 0x800 + 76800 -gt $b.Length) { continue }
+        $slot = [BitConverter]::ToUInt32($b, $o); $size = [BitConverter]::ToUInt32($b, $o + 4)
+        if ($slot -lt 1 -or $slot -gt 64 -or $size -ne 0x13404) { continue }
+        $pal = New-Object byte[] 768
+        for ($c = 0; $c -lt 256; $c++) {
+            $q = $o + 0x0C + $c * 8
+            $pal[$c * 3] = $b[$q + 3]; $pal[$c * 3 + 1] = $b[$q + 5]; $pal[$c * 3 + 2] = $b[$q + 7]   # high bytes of R, G, B
+        }
+        $px = $o + 0x0C + 0x800
+        $bmp = New-Object System.Drawing.Bitmap 320, 240, ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+        $lock = $bmp.LockBits((New-Object System.Drawing.Rectangle 0, 0, 320, 240), [System.Drawing.Imaging.ImageLockMode]::WriteOnly, $bmp.PixelFormat)
+        $rgb = New-Object byte[] ($lock.Stride * 240)
+        for ($y = 0; $y -lt 240; $y++) {
+            $row = $y * $lock.Stride
+            for ($x = 0; $x -lt 320; $x++) {
+                $ci = $b[$px + $x * 240 + $y] * 3; $k = $row + $x * 3
+                $rgb[$k] = $pal[$ci + 2]; $rgb[$k + 1] = $pal[$ci + 1]; $rgb[$k + 2] = $pal[$ci]   # BGR
+            }
+        }
+        [Runtime.InteropServices.Marshal]::Copy($rgb, 0, $lock.Scan0, $rgb.Length)
+        $bmp.UnlockBits($lock)
+        if ($count -eq 0) { New-Item -ItemType Directory -Force $out | Out-Null }
+        $bmp.Save((Join-Path $out ("Timelapse photo {0:D2}.png" -f $slot)), [System.Drawing.Imaging.ImageFormat]::Png)
+        $bmp.Dispose()
+        $count++
+    }
+    if ($count) { Write-Host "Saved $count camera photo(s) to $out" }
+    return $count
+}
+
 function Get-HexBytes([string]$hex) {
     $bytes = New-Object byte[] ($hex.Length / 2)
     for ($i = 0; $i -lt $bytes.Length; $i++) { $bytes[$i] = [Convert]::ToByte($hex.Substring($i * 2, 2), 16) }
@@ -204,6 +256,11 @@ if (-not $dir) {
     exit 1
 }
 Write-Step "Game folder: $dir"
+
+if ($ExportPhotos) {
+    if (-not (Export-TimelapsePhotos $dir)) { Write-Host "No camera photos found in CAMERA.FIL yet." }
+    exit 0
+}
 
 # Old copies of the game that are still running (often invisible) block a new start
 # with "Fatal error at line 4288 (code 32)".
@@ -305,3 +362,4 @@ $proc.WaitForExit()
 Restore-SystemColours
 if ($Size -eq 'Fullscreen') { Reset-DisplayMode }
 Write-Host "Timelapse closed. Windows colours and screen resolution are back to normal."
+try { [void](Export-TimelapsePhotos $dir) } catch { Write-Host "Could not save the camera photos: $($_.Exception.Message)" -ForegroundColor Yellow }

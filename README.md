@@ -27,6 +27,7 @@ your own `TL.EXE` on your PC.
 | 8-bit mono sound | 16-bit stereo sound (a hidden option of the original game) |
 | "Fatal error at line 4288 (code 32)" | Detects copies of the game that are still running and offers to close them |
 | Screen colours or resolution stay wrong after a crash | Restored automatically when the game closes |
+| **Photos in the in-game album are white or noise** | Your photos are saved as PNG files in **Pictures\Timelapse Photos** (see below) |
 
 **Your original game files are never changed.** The launcher makes its own patched copy,
 `TL_Plus.exe`, next to `TL.EXE`. Saves and photos are shared with the normal game.
@@ -45,6 +46,19 @@ If it can't, start it from PowerShell with the game folder:
 ```
 
 Tip: right-click `Start Timelapse Plus.bat` → **Send to → Desktop (create shortcut)** for a desktop icon.
+
+## Your camera photos
+
+On modern Windows the in-game **Photo Album** shows white pages or noise. The photos themselves are not lost:
+the game saves them correctly in `CAMERA.FIL` in the game folder.
+
+- **Automatically:** every time the game closes, the launcher saves all your photos as PNG files to
+  **Pictures\Timelapse Photos** (`Timelapse photo 01.png`, `02`, …). Open them next to the game while you play,
+  for example on a second screen or with Alt+Tab.
+- **Any time:** double-click **`Export Photos.bat`**. It saves the photos and opens the folder. This also works
+  for photos you took with the normal, unpatched game.
+- **Live in your browser:** open **`Photo Album Viewer.html`** in Edge or Chrome and pick `CAMERA.FIL` from the
+  game folder. The album updates by itself every few seconds while you play, so a new snapshot shows up right away.
 
 ## Size options
 
@@ -82,14 +96,14 @@ uses the full 640×480 and would be cut off.
 ## Known issues
 
 - In some scenes there is a short black moment (about 0.1 s) between pictures when walking.
-- The in-game photo album shows noise or a white page instead of your photos. The photos themselves
-  are saved correctly in `CAMERA.FIL`.
+- The in-game photo album itself still shows noise or a white page; use the exported photos or the
+  viewer instead (see [Your camera photos](#your-camera-photos)).
 - Antivirus programs may flag debugging tools that attach to the game; the launcher itself does not do that.
 
 ## Uninstall
 
 Delete the `TimelapsePlus` folder, and `TL_Plus.exe` and `TL_Plus.exe.source-hash` from the game folder.
-Nothing else is changed on your PC.
+Your exported photos stay in Pictures\Timelapse Photos until you delete them. Nothing else is changed on your PC.
 
 ## How it works (for the curious)
 
